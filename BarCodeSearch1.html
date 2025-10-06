@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Штрихкод Генератор и Менеджер Товаров</title>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <style>
+        table {
+            border-collapse: collapse;
+            width: 100%;
+        }
+        th, td {
+            border: 1px solid black;
+            padding: 8px;
+            text-align: left;
+        }
+        .barcode-svg {
+            width: 200px;
+            height: 100px;
+        }
+        .product-img {
+            width: 100px;
+            height: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>Генератор Штрихкода и Поиск Товара</h1>
+    
+    <label for="barcodeInput">Введите 13-значный штрихкод:</label>
+    <input type="text" id="barcodeInput" maxlength="13" pattern="\d{13}" required>
+    <button id="generateSearchBtn">Генерировать и Искать</button>
+    
+    <div>
+        <h2>Графический Штрихкод:</h2>
+        <svg id="barcode"></svg>
+    </div>
+    
+    <h2>Форма Товара</h2>
+    <form id="productForm">
+        <label for="numericBarcode">Числовой штрихкод:</label>
+        <input type="text" id="numericBarcode" readonly><br><br>
+        
+        <label for="productName">Название товара:</label>
+        <input type="text" id="productName"><br><br>
+        
+        <label for="barcodeImageUrl">Изображение Штрихкода (URL или data URL):</label>
+        <input type="text" id="barcodeImageUrl"><br><br>
+        
+        <label for="productImageUrl">Изображение товара (URL):</label>
+        <input type="text" id="productImageUrl"><br><br>
+        
+        <button type="button" id="submitToTableBtn">Отправить в таблицу</button>
+    </form>
+    
+    <h2>Таблица Товаров</h2>
+    <table id="productsTable">
+        <thead>
+            <tr>
+                <th>Номер</th>
+                <th>Числовой штрихкод</th>
+                <th>Название товара</th>
+                <th>Графический штрихкод</th>
+                <th>Изображение товара</th>
+                <th>Выбрать</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+    
+    <button id="exportBtn">Экспорт в JSON</button>
+    <input type="file" id="importInput" accept=".json">
+    <button id="importBtn">Импорт из JSON</button>
+    
+    <script>
+        const STORAGE_KEY = 'productsArray';
+        
+        // Загрузка данных из localStorage
+        function loadProducts() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            return stored ? JSON.parse(stored) : [];
+        }
+        
+        // Сохранение данных в localStorage
+        function saveProducts(products) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
+        }
+        
+        // Обновление таблицы
+        function updateTable() {
+            const products = loadProducts();
+            const tbody = document.querySelector('#productsTable tbody');
+            tbody.innerHTML = '';
+            
+            products.forEach((product, index) => {
+                const row = document.createElement('tr');
+                
+                // Номер
+                row.insertAdjacentHTML('beforeend', `<td>${index + 1}</td>`);
+                
+                // Числовой штрихкод
+                row.insertAdjacentHTML('beforeend', `<td>${product.numericBarcode}</td>`);
+                
+                // Название товара
+                row.insertAdjacentHTML('beforeend', `<td>${product.productName}</td>`);
+                
+                // Графический штрихкод
+                const barcodeTd = document.createElement('td');
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.id = `barcode-${index}`;
+                svg.classList.add('barcode-svg');
+                barcodeTd.appendChild(svg);
+                row.appendChild(barcodeTd);
+                JsBarcode(`#barcode-${index}`, product.numericBarcode, {
+                    format: 'ean13',
+                    lineColor: '#000',
+                    width: 2,
+                    height: 40,
+                    fontSize: 12
+                });
+                
+                // Изображение товара
+                row.insertAdjacentHTML('beforeend', `<td><img src="${product.productImageUrl}" alt="Товар" class="product-img" onerror="this.src=''"></td>`);
+                
+                // Чекбокс
+                row.insertAdjacentHTML('beforeend', `<td><input type="checkbox"></td>`);
+                
+                tbody.appendChild(row);
+            });
+        }
+        
+        // Генерация и поиск
+        document.getElementById('generateSearchBtn').addEventListener('click', async () => {
+            const barcode = document.getElementById('barcodeInput').value;
+            if (!/^\d{13}$/.test(barcode)) {
+                alert('Введите валидный 13-значный штрихкод');
+                return;
+            }
+            
+            // Генерация графического штрихкода
+            JsBarcode('#barcode', barcode, {
+                format: 'ean13',
+                lineColor: '#000',
+                width: 2,
+                height: 100,
+                fontSize: 20
+            });
+            
+            // Получение data URL для изображения штрихкода
+            const svgElement = document.getElementById('barcode');
+            const svgXML = new XMLSerializer().serializeToString(svgElement);
+            const barcodeDataUrl = 'data:image/svg+xml;base64,' + btoa(svgXML);
+            
+            // Заполнение формы числовым штрихкодом и изображением штрихкода (локально сгенерированным)
+            document.getElementById('numericBarcode').value = barcode;
+            document.getElementById('barcodeImageUrl').value = barcodeDataUrl;
+            
+            // Поиск в интернете
+            try {
+                const response = await fetch(`https://world.openfoodfacts.org/api/v0/product/${barcode}.json`);
+                const data = await response.json();
+                if (data.status === 1) {
+                    const product = data.product;
+                    document.getElementById('productName').value = product.product_name || '';
+                    document.getElementById('productImageUrl').value = product.image_url || '';
+                } else {
+                    document.getElementById('productName').value = '';
+                    document.getElementById('productImageUrl').value = '';
+                    alert('Товар не найден. Введите данные вручную.');
+                }
+            } catch (error) {
+                console.error(error);
+                document.getElementById('productName').value = '';
+                document.getElementById('productImageUrl').value = '';
+                alert('Ошибка поиска. Введите данные вручную.');
+            }
+        });
+        
+        // Отправка в таблицу
+        document.getElementById('submitToTableBtn').addEventListener('click', () => {
+            console.log('есть нажатие')
+            const numericBarcode = document.getElementById('numericBarcode').value;
+            const productName = document.getElementById('productName').value;
+            const barcodeImageUrl = document.getElementById('barcodeImageUrl').value;
+            const productImageUrl = document.getElementById('productImageUrl').value;
+            
+            //if (!numericBarcode || !productName || !productImageUrl) {
+              //  alert('Заполните все поля');//
+             //   return;//
+         //   }//
+            
+            const products = loadProducts();
+            products.push({ numericBarcode, productName, barcodeImageUrl, productImageUrl });
+            console.log(products);
+            saveProducts(products);
+            updateTable();
+            
+            
+            // Очистка формы
+            document.getElementById('productForm').reset();
+            document.getElementById('barcodeInput').value = '';
+            document.getElementById('barcode').innerHTML = '';
+        });
+        
+        // Экспорт JSON
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            const products = loadProducts();
+            const blob = new Blob([JSON.stringify(products, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'products.json';
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+        
+        // Импорт JSON
+        document.getElementById('importBtn').addEventListener('click', () => {
+            const fileInput = document.getElementById('importInput');
+            const file = fileInput.files[0];
+            if (!file) {
+                alert('Выберите файл');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const products = JSON.parse(e.target.result);
+                    saveProducts(products);
+                    updateTable();
+                } catch (error) {
+                    alert('Ошибка парсинга JSON');
+                }
+            };
+            reader.readAsText(file);
+        });
+        
+        // Инициализация таблицы при загрузке
+        updateTable();
+    </script>
+</body>
+</html>
